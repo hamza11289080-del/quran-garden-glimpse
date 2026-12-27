@@ -6,7 +6,7 @@ import { quranFacts } from "./quran-facts";
 import { mirrorsOf } from "./mirror";
 import { pickTafsir } from "./tafsir-online";
 import { hasAnswerCue, understandQuestion, type QuestionKind } from "./illuminated-question";
-import { findHistoryPassages, loadHistoryChapters, readHistoryChapter, type HistoryBook, type HistoryChapter } from "./history-books";
+import { findHistoryPassages, loadHistoryChapters, readHistoryChapter, type HistoryBook, type HistoryChapter, HISTORY_BOOKS } from "./history-books";
 export type CorpusEntry = { id: string; label: string; text: string };
 
 export type IlluminatedAnswer =
@@ -368,7 +368,11 @@ export function directAnswer(question: string, sources: DirectSentence[], limit 
         if (best >= 0.8) exact += 1;
       }
       // The sentence must name what was asked about, in the question's own words for at least half of it.
-      if (!exact || exact / asked.length < 0.5) continue;
+      if (!exact || exact / asked.length < 0.75 || covered / asked.length < 0.85) continue;
+      // A date, reason or ruling must actually answer that request, not merely name its topic.
+      const required = focus === "when" || focus === "count" || focus === "where" ? focus
+        : kind === "ruling" || kind === "why" ? kind : null;
+      if (required && !hasAnswerCue(norm, required)) continue;
       let score = covered / asked.length;
       if (hasAnswerCue(norm, kind)) score *= 2;
       if (focus && hasAnswerCue(norm, focus)) score *= 2;
@@ -427,111 +431,50 @@ export function booksFor(kind: QuestionKind) {
   return [...order.flatMap((id) => REFERENCE_BOOKS.filter((book) => book.id === id)), ...REFERENCE_BOOKS.filter(book => !order.includes(book.id))];
 }
 
-/** Opening sentence of the answer for each kind of question; the verse reference follows it. */
-const OPENING: Record<QuestionKind, (asked: string) => string> = {
-  ruling: (q) => `سألتَ عن «${q}»، وهو سؤال عن حكم شرعي، وأصل الجواب فيه قول الله تعالى في`,
-  story: (q) => `سألتَ عن «${q}»، وقد جاء خبر ذلك في كتاب الله، ومنه قوله تعالى في`,
-  virtue: (q) => `سألتَ عن «${q}»، وفي بيان الفضل والأجر يقول الله تعالى في`,
-  how: (q) => `سألتَ عن «${q}»، وأقرب ما يبيّن الكيفية قول الله تعالى في`,
-  why: (q) => `سألتَ عن «${q}»، ومما يبيّن الحكمة والسبب قول الله تعالى في`,
-  meaning: (q) => `سألتَ عن «${q}»، وأقرب ما يوضّح المعنى قول الله تعالى في`,
-  general: (q) => `أقرب ما ورد في سؤالك «${q}» هو قول الله تعالى في`,
-};
-/** What a sira or history book says under one of its chapters. */
-export type HistoryExcerpt = { book: Pick<HistoryBook, "id" | "title">; chapter: string; parts: string[] };
-/** A book's excerpt longer than this gets its key sentence lifted into the highlights. */
-const HIGHLIGHT_FROM = 300;
+/** Resolve citations only to the same editions used to retrieve their text. */
+export function referenceUrl(id: string): string | undefined {
+  const verse = /^q(\d+):(\d+)$/.exec(id);
+  if (verse) return `${import.meta.env.BASE_URL}data/quran/quran-uthmani/${verse[1]}.json`;
+  const tafsir = /^([^:]+):(\d+):(\d+)$/.exec(id);
+  const book = tafsir ? REFERENCE_BOOKS.find(b => b.id === tafsir[1]) : undefined;
+  if (book && tafsir) return `${TAFSIR_MIRRORS[0]}/${book.edition}/${tafsir[2]}/${tafsir[3]}.json`;
+  const history = /^history:([^:]+):/.exec(id);
+  if (history) return HISTORY_BOOKS.find(b => b.id === history[1])?.url;
+  const hadith = /^([^:]+):(\d+)$/.exec(id);
+  if (hadith?.[1] === "nawawi") return `${import.meta.env.BASE_URL}data/hadith/ara-nawawi.json`;
+  const collection = hadith ? ONLINE_HADITH_BOOKS.find(b => b.id === hadith[1]) : undefined;
+  return collection && hadith ? `${HADITH_MIRRORS[0]}/${collection.file}/${hadith[2]}.json` : undefined;
+}
 
-/**
- * Writes the answer from the references: an opening fitted to the kind of question, the
- * key sentence of each book, the verses, what each book says, hadith, then the sources.
- * Every statement is quoted from a named reference.
- */
+/** A history excerpt retains its book and chapter, not just a general subject label. */
+export type HistoryExcerpt = { book: Pick<HistoryBook, "id" | "title">; chapter: string; parts: string[] };
+
+/** Quotes only sentences that answer the question; unrelated surrounding material is never added. */
 export function composeAnswer(question: string, verses: CorpusEntry[], excerpts: BookExcerpt[], hadith: CorpusEntry[], kind: QuestionKind = understandQuestion(normalizeArabic(question)).kind, history: HistoryExcerpt[] = []): string {
-  const parts: string[] = [];
-  const asked = question.replace(/[؟?]+\s*$/, "").trim();
-  const books = [...booksFor(kind), ...REFERENCE_BOOKS.filter((book) => !BOOKS_FOR[kind].includes(book.id))];
-  const lead = verses[0];
-  // What the references say on the question itself, before the evidence and the details.
-  const fromBooks = books.flatMap((book) => excerpts.filter((e) => e.book.id === book.id).map((e) => ({ text: e.parts.join("\n"), source: book.title })));
-  const fromHistory = history.map((h) => ({ text: h.parts.join("\n"), source: h.book.title }));
-  const fromHadith = hadith.map((h) => ({ text: h.text, source: (shortLabel(h.label).split(" (")[0] ?? "").trim() }));
-  const fromVerses = verses.map((v) => ({ text: explanationOf(v), source: `التفسير الميسر، ${shortLabel(v.label)}` }));
-  const direct = directAnswer(question, kind === "story" || !lead ? [...fromHistory, ...fromBooks, ...fromVerses, ...fromHadith] : kind === "ruling" || kind === "how" ? [...fromBooks, ...fromHadith, ...fromVerses, ...fromHistory] : [...fromVerses, ...fromBooks, ...fromHadith, ...fromHistory], kind === "ruling" || kind === "how" ? 3 : 2);
-  const directBlock = direct.length ? `**الجواب المباشر:**\n\n${direct.map((d) => `- ${d.text} *(${d.source})*`).join("\n")}` : "";
-  if (lead) {
-    const summary = pickExcerpts(explanationOf(lead), question, 2).join(" ");
-    parts.push("### خلاصة الجواب");
-    if (directBlock) parts.push(directBlock, "**الدليل من القرآن:**");
-    parts.push(`${OPENING[kind](asked)} ${shortLabel(lead.label)}: ﴿${verseOf(lead)}﴾.`);
-    if (summary) parts.push(`ومعناه كما في التفسير الميسر: ${summary}`);
-  } else if (history[0]) {
-    // No verse speaks of it directly (a companion, a later event): the history books lead.
-    const first = history[0];
-    parts.push("### خلاصة الجواب");
-    if (directBlock) parts.push(directBlock);
-    parts.push(`سألتَ عن «${asked}»، وقد جاء خبر ذلك في كتب السيرة والتاريخ، وأقربه ما في ${first.book.title} تحت باب «${first.chapter}»:`);
-    parts.push(pickExcerpts(first.parts.join("\n"), question, 1, 320)[0] ?? "");
-  } else if (hadith[0]) {
-    parts.push("### خلاصة الجواب");
-    if (directBlock) parts.push(directBlock);
-    parts.push(`أقرب ما ورد في سؤالك «${asked}» هو ما جاء في ${shortLabel(hadith[0].label)}، ونصه في قسم الأحاديث أدناه.`);
-  }
-  const highlights: string[] = [];
-  for (const book of books) {
-    const long = excerpts.find((e) => e.book.id === book.id && e.parts.join(" ").length > HIGHLIGHT_FROM);
-    const sentence = long ? pickExcerpts(long.parts.join("\n"), question, 1, 200)[0] : undefined;
-    if (sentence) highlights.push(`- ${sentence} *(${book.title})*`);
-  }
-  if (highlights.length) {
-    parts.push("### أبرز ما قاله أهل العلم");
-    parts.push(highlights.join("\n"));
-  }
-  if (verses.length > 1) {
-    parts.push("### آيات أخرى في الموضوع");
-    parts.push(verses.slice(1).map((m) => `- ﴿${verseOf(m)}﴾ — ${shortLabel(m.label)}\n\n  ${pickExcerpts(explanationOf(m), question, 1).join(" ")}`).join("\n"));
-  }
-  // A passage quoted by one book is not repeated when another book carries the same words.
-  const quoted = new Set<string>();
-  const fresh = (list: string[]) => list.filter((part) => {
-    const mark = normalizeArabic(part).slice(0, 90);
-    if (!mark || quoted.has(mark)) return false;
-    quoted.add(mark);
-    return true;
-  });
-  const points = (list: string[]) => (list.length > 1 ? list.map((part) => `- ${part}`).join("\n") : (list[0] ?? ""));
-  const used: string[] = verses.length ? ["القرآن الكريم", "التفسير الميسر"] : [];
-  for (const book of books) {
-    const fromBook = excerpts.filter((e) => e.book.id === book.id && e.parts.length);
-    if (!fromBook.length) continue;
-    const said = fromBook.map((e) => ({ e, list: fresh(e.parts) })).filter((x) => x.list.length);
-    if (!said.length) continue;
-    used.push(book.title);
-    parts.push(`### ${book.heading} — ${book.title}`);
-    for (const { e, list } of said) parts.push(`**عند ${shortLabel(e.verse.label)}:**\n\n${points(list)}`);
-  }
-  if (history.length) {
-    parts.push("### من كتب السيرة والتاريخ");
-    for (const h of history) {
-      const list = fresh(h.parts);
-      if (!list.length) continue;
-      parts.push(`**${h.book.title}${h.chapter ? ` — باب «${h.chapter}»` : ""}:**\n\n${points(list)}`);
-      if (!used.includes(h.book.title)) used.push(h.book.title);
-    }
-  }
-  if (hadith.length) {
-    parts.push("### من الأحاديث");
-    for (const m of hadith) {
-      parts.push(`**${shortLabel(m.label)}:**\n\n> ${m.text.trim().length > 900 ? `${m.text.trim().slice(0, 900)}…` : m.text.trim()}`);
-      const source = (shortLabel(m.label).split("،")[0] ?? "").trim();
-      if (source && !used.includes(source)) used.push(source);
-    }
-  }
-  if (used.length) {
-    parts.push("### المصادر");
-    parts.push(`جُمع هذا الجواب بنصّه من: ${used.join("، ")}.`);
-  }
-  if (kind === "ruling") parts.push("> تنبيه: هذه نصوص المراجع كما وردت، والحكم قد يختلف باختلاف حال السائل؛ فاعرض مسألتك بعينها على أهل العلم.");
+  const fromBooks = booksFor(kind).flatMap(book => excerpts.filter(e => e.book.id === book.id).map(e => ({
+    text: e.parts.join("\n"), source: `${book.id}:${e.verse.id.slice(1)}`,
+    label: `${book.title} — ${shortLabel(e.verse.label)}`,
+  })));
+  const fromHistory = history.map((h, i) => ({ text: h.parts.join("\n"), source: `history:${h.book.id}:${i}`, label: `${h.book.title} — ${h.chapter}` }));
+  const fromHadith = hadith.map(h => ({ text: h.text, source: h.id, label: h.label }));
+  const fromVerses = verses.map(v => ({ text: explanationOf(v) || verseOf(v), source: v.id, label: `التفسير الميسر، ${shortLabel(v.label)}` }));
+  const sources = kind === "story" ? [...fromHistory, ...fromBooks, ...fromHadith, ...fromVerses]
+    : [...fromBooks, ...fromHadith, ...fromVerses, ...fromHistory];
+  const direct = directAnswer(question, sources, kind === "how" ? 3 : 2);
+  if (!direct.length) return "";
+  const used = sources.filter(source => direct.some(sentence => sentence.source === source.source));
+  const parts = ["### خلاصة الجواب", "**الجواب المباشر:**", direct.map(d => {
+    const label = used.find(source => source.source === d.source)?.label ?? d.source;
+    return `- ${d.text} *(${label})* [${d.source}]`;
+  }).join("\n")];
+  // Only verses actually used in the answer are quoted, not other verses about a nearby topic.
+  const evidence = verses.filter(v => used.some(source => source.source === v.id || source.source.endsWith(`:${v.id.slice(1)}`)));
+  if (evidence.length) parts.push("**الدليل من القرآن:**", evidence.slice(0, 1).map(v => `﴿${verseOf(v)}﴾ — ${shortLabel(v.label)} [${v.id}]`).join("\n"));
+  parts.push("### المصادر", ...used.map(source => {
+    const url = referenceUrl(source.source);
+    return `- ${source.label} [${source.source}]${url ? ` — [فتح نص المصدر](${url})` : ""}`;
+  }));
+  if (kind === "ruling") parts.push("> هذه نقول من المراجع وليست فتوى شخصية؛ فاعرض مسألتك بعينها على أهل العلم.");
   return parts.join("\n\n");
 }
 
@@ -756,7 +699,7 @@ export async function findHistoryChapters(question: string): Promise<HistoryChap
 
 const VERSES_IN_ANSWER = 4;
 /** Verses whose books are opened online; the rest are answered from the app's own tafsir. */
-const VERSES_WITH_BOOKS = 2;
+const VERSES_WITH_BOOKS = 3;
 
 export async function askIlluminated(question: string, language: AppLanguage = questionLanguage(question)): Promise<IlluminatedAnswer> {
   const trimmed = question.trim();
@@ -777,15 +720,13 @@ export async function askIlluminated(question: string, language: AppLanguage = q
     // Beyond chapters named after the question: the places where the books mention it in passing.
     const chapters = openHistory ? [...titled, ...(await findHistoryMentions(trimmed, titled).catch(() => []))] : titled;
     const core = withoutOrigin(trimmed);
-    let verses = searchCorpus(trimmed, index.quran, VERSES_IN_ANSWER, 0.5);
+    let verses = searchCorpus(trimmed, index.quran, VERSES_IN_ANSWER, 0.85);
     // A verse that speaks of the whole question leads the answer; otherwise the history books may.
     const verseCoversAll = coversEveryWord(trimmed, index.quran);
     const person = personOf(trimmed);
     // A hadith is quoted only when it covers the question, not for one shared word.
     const hadithPool = [...online, ...index.bundled];
     let hadith = searchCorpus(trimmed, hadithPool, kind === "ruling" || kind === "virtue" || kind === "how" ? 3 : 2, 0.75);
-    // Nothing answers the whole question: the hadiths nearest to it are better than no answer.
-    if (!verses.length && !hadith.length && !chapters.length) hadith = searchCorpus(trimmed, hadithPool, 2, 0.5);
     if (!verses.length && !hadith.length && !chapters.length) {
       return { ok: false, error: "لم أجد نصًا مطابقًا في القرآن والتفسير الموثق. جرّب إعادة صياغة السؤال بكلمات أوضح." };
     }
@@ -839,7 +780,10 @@ export async function askIlluminated(question: string, language: AppLanguage = q
       ...history.map((h, i) => ({ id: `history:${h.book.id}:${i}`, label: h.chapter ? `${h.book.title} — ${h.chapter}` : h.book.title, text: h.parts.join("\n\n…\n\n") })),
       ...hadith,
     ];
-    return { ok: true, answer: composeAnswer(trimmed, verses, reached, hadith, kind, history), references, ...(typeof navigator !== "undefined" && !navigator.onLine ? { offline: true } : {}) };
+    const answer = composeAnswer(trimmed, verses, reached, hadith, kind, history);
+    if (!answer) return { ok: false, error: "لم أجد في المراجع المتاحة جوابًا صريحًا عن سؤالك المحدد، ولن أعرض نصوصًا عن موضوع قريب بدلًا منه. وضّح المقصود أو أضف تفاصيل السؤال." };
+    const cited = references.filter(reference => answer.includes(`[${reference.id}]`));
+    return { ok: true, answer, references: cited, ...(typeof navigator !== "undefined" && !navigator.onLine ? { offline: true } : {}) };
   } catch {
     return { ok: false, error: "تعذر البحث في النصوص الموثقة داخل التطبيق. حاول مرة أخرى." };
   }

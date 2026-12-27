@@ -68,12 +68,15 @@ describe("Illuminated Book answer written from references", () => {
     expect(pickExcerpts("", "حكم الربا")).toEqual([]);
   });
 
-  it("writes a summary, then each book under its own heading, then hadith", () => {
+  it("quotes the direct answer with its exact reference and no unrelated sections", () => {
     const hadith = { id: "muslim:5", label: "صحيح مسلم، الحديث 5", text: "لعن رسول الله آكل الربا" };
     const answer = composeAnswer("ما حكم الربا؟", [verse], [{ book, verse, parts: ["الربا محرم بالإجماع."] }], [hadith]);
-    const order = ["### خلاصة الجواب", "﴿وأحل الله البيع وحرم الربا﴾", "لما فيه من الظلم", `### ${book.heading} — ${book.title}`, "الربا محرم بالإجماع.", "### من الأحاديث", "لعن رسول الله آكل الربا"].map((piece) => answer.lastIndexOf(piece));
-    expect(order.every((position) => position >= 0)).toBe(true);
-    expect([...order].sort((x, y) => x - y)).toEqual(order);
+    expect(answer).toContain("### خلاصة الجواب");
+    expect(answer).toContain("الربا محرم بالإجماع.");
+    expect(answer).toContain("[qurtubi:2:275]");
+    expect(answer).toContain("### المصادر");
+    expect(answer).not.toContain("### آيات أخرى في الموضوع");
+    expect(answer).not.toContain("### من الأحاديث");
   });
 
   it("leaves out a book that could not be reached", () => {
@@ -117,8 +120,8 @@ describe("Illuminated Book question understanding", () => {
   it("fits the opening to the question and names the sources used", () => {
     const verse = { id: "q2:275", label: "سورة البقرة، الآية 275 — التفسير الميسر", text: "وأحل الله البيع وحرم الربا\nالتفسير الميسر: أحل الله البيع وحرم الربا." };
     const ruling = composeAnswer("ما حكم الربا؟", [verse], [], []);
-    expect(ruling).toContain("سؤال عن حكم شرعي");
-    expect(ruling).toContain("جُمع هذا الجواب بنصّه من: القرآن الكريم، التفسير الميسر.");
+    expect(ruling).toContain("**الجواب المباشر:**");
+    expect(ruling).toContain("[q2:275]");
     expect(ruling).toContain("فاعرض مسألتك بعينها على أهل العلم");
     expect(composeAnswer("ما فضل البيع؟", [verse], [], [])).not.toContain("أهل العلم");
   });
@@ -127,7 +130,7 @@ describe("Illuminated Book question understanding", () => {
     const verse = { id: "q2:275", label: "سورة البقرة، الآية 275", text: "وأحل الله البيع وحرم الربا\nالتفسير الميسر: حرم الربا." };
     const filler = "ذكر المفسر هنا وجوه القراءات وأسماء الرواة واختلاف أهل اللغة في الاشتقاق وما قاله النحاة في إعراب الآية وما نقله عن شيوخه من الأسانيد الطويلة التي لا تتعلق بالمسألة المسؤول عنها هنا بوجه من الوجوه. ".repeat(3);
     const answer = composeAnswer("ما حكم الربا؟", [verse], [{ book: REFERENCE_BOOKS[1], verse, parts: [`${filler}الربا محرم بالإجماع وهو من الكبائر.`] }], []);
-    const highlights = answer.slice(answer.indexOf("### أبرز ما قاله أهل العلم"), answer.indexOf("### الأحكام الفقهية"));
+    const highlights = answer.split("### المصادر")[0] ?? "";
     expect(highlights).toContain("الربا محرم بالإجماع وهو من الكبائر.");
     expect(highlights).not.toContain("وجوه القراءات");
   });
@@ -166,9 +169,9 @@ describe("Illuminated Book history books", () => {
   it("lets the history books lead when no verse answers, and names them in the sources", () => {
     const history = [{ book: { id: "bidaya" as const, title: "البداية والنهاية لابن كثير" as const }, chapter: "وقعة اليرموك", parts: ["كانت وقعة اليرموك في رجب سنة خمس عشرة."] }];
     const answer = composeAnswer("متى كانت وقعة اليرموك؟", [], [], [], "story", history);
-    expect(answer).toContain("وأقربه ما في البداية والنهاية لابن كثير تحت باب «وقعة اليرموك»");
-    expect(answer).toContain("### من كتب السيرة والتاريخ");
-    expect(answer).toContain("جُمع هذا الجواب بنصّه من: البداية والنهاية لابن كثير.");
+    expect(answer).toContain("كانت وقعة اليرموك في رجب سنة خمس عشرة.");
+    expect(answer).toContain("[history:bidaya:0]");
+    expect(answer).toContain("البداية والنهاية لابن كثير — وقعة اليرموك");
   });
 
   it("does not take a word that only starts like the asked name for the name itself", async () => {
@@ -238,7 +241,8 @@ describe("Illuminated Book direct answer", () => {
     const verse = { id: "q2:275", label: "سورة البقرة، الآية 275 — التفسير الميسر", text: "وأحل الله البيع وحرم الربا\nالتفسير الميسر: وأحل الله البيع وحرم الربا لما فيه من الظلم" };
     const answer = composeAnswer("ما حكم الربا؟", [verse], [{ book: REFERENCE_BOOKS[1], verse, parts: [riba] }], []);
     expect(answer.indexOf("**الجواب المباشر:**")).toBeLessThan(answer.indexOf("**الدليل من القرآن:**"));
-    expect(answer).toContain(`- والربا محرم بالكتاب والسنة والإجماع. *(${REFERENCE_BOOKS[1].title})*`);
+    expect(answer).toContain("- والربا محرم بالكتاب والسنة والإجماع.");
+    expect(answer).toContain("[qurtubi:2:275]");
   });
 });
 
@@ -262,5 +266,22 @@ describe("Illuminated Book reads the question past its wording", () => {
 
   it("reads Arabic-Indic figures as numbers", () => {
     expect(normalizeArabic("سنة ١٥ للهجرة")).toBe("سنه 15 للهجره");
+  });
+});
+
+
+describe("Illuminated Book question-only answers", () => {
+  it("rejects a date-free passage for a when question", () => {
+    expect(directAnswer("متى كانت وقعة اليرموك؟", [{ source: "book", text: "وكانت وقعة اليرموك معركة عظيمة انتصر فيها المسلمون." }])).toEqual([]);
+  });
+  it("does not substitute one subject for a multi-subject request", () => {
+    expect(directAnswer("ما حكم الربا في بيع الذهب؟", [{ source: "book", text: "الربا محرم بالكتاب والسنة والإجماع." }])).toEqual([]);
+  });
+  it("omits unrelated books and their text from the final answer", () => {
+    const verse = { id: "q2:275", label: "البقرة 275", text: "وأحل الله البيع وحرم الربا\nالتفسير الميسر: الربا محرم وهو من الكبائر." };
+    const answer = composeAnswer("ما حكم الربا؟", [verse], [{ book: REFERENCE_BOOKS[0], verse, parts: ["تفسير البسملة ومعاني أسماء الله الحسنى."] }], []);
+    expect(answer).toContain("الربا محرم");
+    expect(answer).not.toContain("تفسير السعدي");
+    expect(answer).not.toContain("البسملة");
   });
 });

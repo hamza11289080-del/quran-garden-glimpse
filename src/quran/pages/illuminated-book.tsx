@@ -7,7 +7,7 @@ import { ArrowRight, BookOpen, ChevronDown, Send, LoaderCircle, RotateCcw, Shiel
 import ReactMarkdown from "react-markdown";
 import { Button } from "@/quran/components/ui/button";
 import { Textarea } from "@/quran/components/ui/textarea";
-import { askIlluminated, loadOnlineHadith, REFERENCE_BOOKS, ONLINE_HADITH_BOOKS } from "@/quran/lib/ask-illuminated";
+import { askIlluminated, loadOnlineHadith, REFERENCE_BOOKS, ONLINE_HADITH_BOOKS, referenceUrl } from "@/quran/lib/ask-illuminated";
 import { HISTORY_BOOKS } from "@/quran/lib/history-books";
 import videoAsset from "@/assets/video/illuminated-book-v2.mp4.asset.json";
 import { questionLanguage } from "@/quran/lib/language";
@@ -141,7 +141,7 @@ export default function IlluminatedBook() {
           })()}
           <section className="mt-10 border-t pt-6" aria-label={tr("المراجع")}>
             <h2 className="mb-4 flex items-center gap-2 text-lg font-bold text-primary"><BookOpen className="size-5" />{tr("المراجع والنصوص")}</h2>
-            {answer.references.length ? answer.references.map(ref => <details key={ref.id} className="border-b py-4"><summary className="cursor-pointer text-sm font-semibold leading-7">[{ref.id}] {ref.label}</summary><p className="quran-text mt-4 whitespace-pre-line text-xl leading-10">{ref.text}</p></details>) : <p className="text-sm text-muted-foreground">{tr("لا توجد نصوص من مكتبة التطبيق في هذه الإجابة؛ تحقق من النقول في مصادرها المذكورة.")}</p>}
+            {answer.references.length ? answer.references.map(ref => <details key={ref.id} className="border-b py-4"><summary className="cursor-pointer text-sm font-semibold leading-7">[{ref.id}] {ref.label}</summary><p className="quran-text mt-4 whitespace-pre-line text-xl leading-10">{ref.text}</p>{referenceUrl(ref.id) && <a className="mt-3 inline-block text-sm font-semibold text-primary underline" href={referenceUrl(ref.id)} target="_blank" rel="noopener noreferrer">{pick("فتح نص المصدر", "Open source text")}</a>}</details>) : <p className="text-sm text-muted-foreground">{tr("لا توجد نصوص من مكتبة التطبيق في هذه الإجابة؛ تحقق من النقول في مصادرها المذكورة.")}</p>}
           </section>
           <aside className="mt-8 border-r-2 border-accent pr-4 text-sm leading-7 text-muted-foreground"><h3 className="mb-2 flex items-center gap-2 font-bold text-foreground"><ShieldCheck className="size-4" />{tr("إخلاء المسؤولية")}</h3>{tr("هذه إجابة تعليمية يجمعها التطبيق آليًا من نصوص المراجع الأقرب إلى كلمات سؤالك، بلا ذكاء اصطناعي؛ فقد لا تطابق مقصودك تمامًا، وليست فتوى ولا بديلًا عن أهل العلم. كل ما فيها منقول من القرآن الكريم والتفسير الميسر وتفسير السعدي والقرطبي وابن كثير والطبري وصحيحي البخاري ومسلم وسنن أبي داود والترمذي والأربعين النووية، ومن كتب السيرة والتاريخ لابن هشام وابن كثير والطبري وابن الأثير والذهبي. راجع عالمًا موثوقًا في الأحكام الشخصية والمسائل الخلافية.")}</aside>
           <Button className="mt-8" variant="outline" onClick={() => { setAnswer(null); setQuestion(""); setError(""); setPlaying(false); setVideoDone(false); }}><RotateCcw />{tr("سؤال جديد")}</Button>

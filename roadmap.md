@@ -1,5 +1,9 @@
 # Tasks
 
+- [x] إزالة النقش اليساري من أزرار الرئيسية مع إبقاء السهم والنص والصورة.
+- [x] حصر جواب الكتاب في نصوص تجيب عن السؤال المحدد وإظهار المراجع المستخدمة وروابط نسخها.
+- [x] أكد المالك إبقاء الاقتباس من الكتب فقط، دون خدمة ذكاء اصطناعي.
+
 - [x] Murattal recitations online with per-surah and download-all buttons; Play fast-follow pack removed.
 - [x] Hadith (except the Forty Nawawi) and all Quran translations read online, stored only by the download button.
 - [x] Illuminated Book: more tafsir and the full six hadith books, online.

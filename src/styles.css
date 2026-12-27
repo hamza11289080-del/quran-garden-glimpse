@@ -359,6 +359,7 @@
 }
 
 .home-image-button {
+  position: relative;
   display: block;
   width: 100%;
   height: auto;
@@ -376,6 +377,17 @@
   height: auto;
   object-fit: contain;
   user-select: none;
+}
+
+/* Remove the artwork's left ornament while preserving its existing arrow exactly. */
+.home-button-stack--clean-art .home-image-button::after {
+  content: "";
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: 19%;
+  background: #fff;
+  mask-image: radial-gradient(ellipse 25% 21% at 33% 48%, transparent 96%, #000 100%);
+  pointer-events: none;
 }
 
 /* Text version of a home button (non-Arabic languages): exactly the box of the picture buttons (883×190). */
