@@ -271,6 +271,37 @@ describe("Illuminated Book reads the question past its wording", () => {
 
 
 describe("Illuminated Book question-only answers", () => {
+  it("opens history for both ways of asking about Umar's death", () => {
+    expect(understandQuestion(normalizeArabic("كيف مات عمر بن الخطاب؟")).kind).toBe("story");
+    expect(understandQuestion(normalizeArabic("من قتل عمر بن الخطاب؟")).kind).toBe("story");
+  });
+  it("matches the event's different words without inventing an answer", () => {
+    const entries = [indexEntry({ id: "history", label: "وفاة عمر بن الخطاب", text: "فطعنه أبو لؤلؤة غلام المغيرة بن شعبة." })];
+    expect(searchCorpus("كيف مات عمر بن الخطاب؟", entries, 2, 1)[0]?.id).toBe("history");
+  });
+  it("keeps the named chapter context and rejects an unrelated passage", () => {
+    const source = { source: "history:kamil:0", label: "ذكر الخبر عن مقتل عمر بن الخطاب", text: "فلما أصبح خرج عمر إلى الصلاة ودخل أبو لؤلؤة في الناس وبيده خنجر فضرب عمر ست ضربات إحداهن تحت سرته وهي التي قتلته.\nوأسلم عمر وصلى عند الكعبة." };
+    for (const question of ["كيف مات عمر بن الخطاب؟", "من قتل عمر بن الخطاب؟"]) {
+      const answer = directAnswer(question, [source]);
+      expect(answer[0]?.text).toContain("أبو لؤلؤة");
+      expect(answer.some(a => a.text.includes("وأسلم"))).toBe(false);
+    }
+    expect(directAnswer("كيف مات عمر بن الخطاب؟", [{ ...source, text: "قتل خالد بن الوليد رجلا في المعركة." }])).toEqual([]);
+    expect(directAnswer("من قتل عمر بن الخطاب؟", [{ ...source, text: "ومات عمر بن الخطاب بعد حياة طويلة." }])).toEqual([]);
+  });
+  it("does not confuse Umar with Amr or another named person", () => {
+    expect(directAnswer("كيف مات عمر بن الخطاب؟", [{ source: "book", label: "وفاة عبد الله بن عمر بن الخطاب", text: "قتل عبد الله بن عمر بن الخطاب." }])).toEqual([]);
+    expect(directAnswer("كيف مات عمر بن الخطاب؟", [{ source: "book", label: "مقتل عمر بن الخطاب", text: "وقتل عمرو بن العاص رجلا في الحرب." }])).toEqual([]);
+    expect(directAnswer("كيف مات عثمان بن عفان؟", [{ source: "book", label: "مقتل عثمان بن عفان", text: "وقتل عثمان بن عفان في داره." }])[0]?.text).toContain("في داره");
+  });
+  it("separates a short quoted answer from the account and its sources", () => {
+    const history = [{ book: { id: "kamil" as const, title: "الكامل في التاريخ لابن الأثير" as const }, chapter: "ذكر الخبر عن مقتل عمر بن الخطاب", parts: ["يا عبد الله بن عمر أخرج فانظر من قتلني قال يا أمير المؤمنين قتلك أبو لؤلؤة غلام المغيرة بن شعبة قال الحمد لله الذي لم يجعل منيتي بيد رجل سجد لله سجدة واحدة.", "فلما أصبح خرج عمر إلى الصلاة ودخل أبو لؤلؤة في الناس وبيده خنجر فضرب عمر ست ضربات إحداهن تحت سرته وهي التي قتلته."] }];
+    const answer = composeAnswer("من قتل عمر بن الخطاب؟", [], [], [], "story", history);
+    expect(answer.split("### تفاصيل الواقعة")[0]).toContain("قتلك أبو لؤلؤة غلام المغيرة بن شعبة");
+    expect(answer).toContain("### تفاصيل الواقعة");
+    expect(answer).toContain("خنجر");
+    expect(answer).toContain("### المصادر");
+  });
   it("rejects a date-free passage for a when question", () => {
     expect(directAnswer("متى كانت وقعة اليرموك؟", [{ source: "book", text: "وكانت وقعة اليرموك معركة عظيمة انتصر فيها المسلمون." }])).toEqual([]);
   });

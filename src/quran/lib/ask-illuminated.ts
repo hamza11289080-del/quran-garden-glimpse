@@ -5,7 +5,7 @@ import { TOPICS } from "./illuminated-topics";
 import { quranFacts } from "./quran-facts";
 import { mirrorsOf } from "./mirror";
 import { pickTafsir } from "./tafsir-online";
-import { hasAnswerCue, understandQuestion, type QuestionKind } from "./illuminated-question";
+import { asksAboutDeath, DEATH_WORDS, hasAnswerCue, understandQuestion, type QuestionKind } from "./illuminated-question";
 import { findHistoryPassages, loadHistoryChapters, readHistoryChapter, type HistoryBook, type HistoryChapter, HISTORY_BOOKS } from "./history-books";
 export type CorpusEntry = { id: string; label: string; text: string };
 
@@ -101,6 +101,10 @@ export function buildQueryTerms(question: string): QueryTerm[] {
     if (base.length < 2 || STOP_WORDS.has(base)) continue;
     source += 1;
     addWithTopics(base, 1);
+    if (DEATH_WORDS.includes(token)) {
+      // One event, many ways the question and the books may express it.
+      for (const form of [...DEATH_WORDS, "طعن", "طعنه", "خنجر", "ضرب"]) add(form, 1, true);
+    }
     // Verb forms: "أتوب" / "يتوب" also look for "توب".
     if (base.length >= 4 && /^[ايتن]/.test(base)) addWithTopics(base.slice(1), 0.8);
     // A name of origin: "الأيوبي" also looks for "أيوب".
@@ -322,7 +326,7 @@ export function pickExcerpts(text: string, question: string, maxParts = 2, chunk
 }
 
 /** A sentence quoted as the direct answer, with the reference it is taken from. */
-export type DirectSentence = { text: string; source: string };
+export type DirectSentence = { text: string; source: string; label?: string };
 /** Longest sentence quoted whole; longer ones are cut at their commas. */
 const DIRECT_MAX = 280;
 const DIRECT_MIN = 20;
@@ -351,6 +355,7 @@ function sentencesOf(text: string): string[] {
  */
 export function directAnswer(question: string, sources: DirectSentence[], limit = 2): DirectSentence[] {
   const { kind, focus } = understandQuestion(normalizeArabic(question));
+  if (asksAboutDeath(understandQuestion(normalizeArabic(question)).search)) return directEventAnswer(question, sources, limit);
   const groups = new Map<number, QueryTerm[]>();
   for (const term of buildQueryTerms(question)) groups.set(term.source, [...(groups.get(term.source) ?? []), term]);
   const asked = Array.from(groups.values());
@@ -401,6 +406,64 @@ export function directAnswer(question: string, sources: DirectSentence[], limit 
     chosen.push({ text: item.text.replace(/^[،؛:\s]+/, "").replace(/[،؛:\s]+$/, ""), source: item.source });
   }
   return chosen;
+}
+
+/** Keep the subject's chapter context without accepting a merely related event or namesake. */
+function directEventAnswer(question: string, sources: DirectSentence[], limit: number): DirectSentence[] {
+  const understood = understandQuestion(normalizeArabic(question));
+  const subject = understood.search.split(" ").filter(w => (!STOP_WORDS.has(w) || /^(بن|ابن|ابو|ابي|ابا)$/.test(w)) && !DEATH_WORDS.includes(w));
+  if (!subject.length) return [];
+  const name = subject.join(" ");
+  const firstName = subject[0] ?? "";
+  const namesTarget = (text: string) => {
+    const at = text.indexOf(name);
+    if (at < 0 || (at > 0 && text[at - 1] !== " ")) return false;
+    // The subject appearing inside his son's name is not the subject himself.
+    return !/(?:^| )(?:بن|ابن) $/.test(text.slice(0, at)) && (at + name.length === text.length || text[at + name.length] === " ");
+  };
+  const whole = (text: string, word: string) => new RegExp(`(?:^| )[وفبلك]?${word}(?= |$)`).test(text);
+  const violence = /(?:^| )(?:[وفب]?طعنه|[وفب]?طعن|[وف]?قتل[\u0621-\u064A]*|قتلك|[وف]?ضرب|خنجر|اغت[\u0621-\u064A]*)/;
+  const needsCause = /(?:^| )(?:كيف|من|قاتل|قتل|مقتل|اغتيل|اغتيال)(?: |$)/.test(understood.search);
+  const ranked: (DirectSentence & { score: number })[] = [];
+  sources.forEach((source, order) => {
+    const label = normalizeArabic(source.label ?? "");
+    const titled = namesTarget(label);
+    const paragraphs = source.text.replace(/\[\[[\s\S]*?\]\]/g, "").split(/\n+|(?<=[.؛])\s*/).filter(Boolean);
+    paragraphs.forEach((paragraph, i) => {
+      const norm = normalizeArabic(paragraph);
+      const previous = paragraphs[i - 1] ?? "";
+      // A pronoun may refer to the named subject in the immediately preceding paragraph only.
+      const nearby = normalizeArabic(previous);
+      const firstMention = new RegExp(`(?:^| )[وفبلك]?${firstName}(?= |$)`).exec(norm);
+      const addressed = titled && /يا امير المومنين قتلك /.test(norm);
+      const named = addressed || namesTarget(norm) || (titled && firstMention !== null && !/(?:^| )(?:بن|ابن)$/.test(norm.slice(0, firstMention.index).trim()));
+      const pronoun = titled && namesTarget(nearby) && /^(?:فطعنه|فقتله|فضربه|ثم طعنه)/.test(norm);
+      if (!named && !pronoun) return;
+      if (needsCause ? !violence.test(norm) : !violence.test(norm) && !hasAnswerCue(norm, "story")) return;
+      if (understood.focus === "when" && (!hasAnswerCue(norm, "when") || !/[0-9]|(?:ثلاث|اربع|خمس|ست|سبع|ثمان|تسع|عشر)/.test(norm))) return;
+      // Never cut an unpunctuated history paragraph before its answer. Keep complete clauses.
+      const clauses = paragraph.split(/(?<=[،])\s*/);
+      let text = paragraph.trim();
+      if (text.length > 1100) {
+        const at = clauses.findIndex(c => violence.test(normalizeArabic(c)) && whole(normalizeArabic(c), firstName));
+        if (at < 0) return;
+        text = clauses.slice(Math.max(0, at - 1), at + 2).join(" ").trim();
+        if (text.length > 1600) return;
+      }
+      if (pronoun) text = `${previous.trim()} ${text}`;
+      const killer = /(?:قتلك|قتله|قتل عمر|طعنه).{0,65}(?:ابو|ابي|غلام)|(?:ابو|ابي).{0,100}(?:ضرب عمر|طعن|قتل)/.test(norm);
+      const report = paragraph.match(/(?:قتلك|قتله)\s+(?:أبو|أبي|ابو|ابي)[^.؛\n]+?(?=\s+(?:قال|فقال|يا)\s|[.؛\n]|$)/u)?.[0];
+      if (report) ranked.push({ text: report.trim(), source: source.source, score: 10 - order * 0.02 });
+      ranked.push({ text, source: source.source, score: (killer ? 5 : 2) + (violence.test(norm) ? 2 : 0) - text.length / 2000 - order * 0.02 });
+    });
+  });
+  ranked.sort((a, b) => b.score - a.score);
+  const seen = new Set<string>();
+  return ranked.filter(item => {
+    const mark = normalizeArabic(item.text);
+    if (seen.has(mark)) return false;
+    seen.add(mark); return true;
+  }).slice(0, limit).map(({ text, source }) => ({ text, source }));
 }
 
 const shortLabel = (label: string) => label.split(" — ")[0] ?? label;
@@ -458,15 +521,25 @@ export function composeAnswer(question: string, verses: CorpusEntry[], excerpts:
   const fromHistory = history.map((h, i) => ({ text: h.parts.join("\n"), source: `history:${h.book.id}:${i}`, label: `${h.book.title} — ${h.chapter}` }));
   const fromHadith = hadith.map(h => ({ text: h.text, source: h.id, label: h.label }));
   const fromVerses = verses.map(v => ({ text: explanationOf(v) || verseOf(v), source: v.id, label: `التفسير الميسر، ${shortLabel(v.label)}` }));
-  const sources = kind === "story" ? [...fromHistory, ...fromBooks, ...fromHadith, ...fromVerses]
+  const sources = kind === "story" ? [...fromHadith, ...fromHistory, ...fromBooks, ...fromVerses]
     : [...fromBooks, ...fromHadith, ...fromVerses, ...fromHistory];
-  const direct = directAnswer(question, sources, kind === "how" ? 3 : 2);
+  const direct = directAnswer(question, sources, asksAboutDeath(normalizeArabic(question)) ? 1 : kind === "how" ? 3 : 2);
   if (!direct.length) return "";
   const used = sources.filter(source => direct.some(sentence => sentence.source === source.source));
   const parts = ["### خلاصة الجواب", "**الجواب المباشر:**", direct.map(d => {
     const label = used.find(source => source.source === d.source)?.label ?? d.source;
     return `- ${d.text} *(${label})* [${d.source}]`;
   }).join("\n")];
+  if (asksAboutDeath(normalizeArabic(question))) {
+    const details = directAnswer(question, sources, 4).filter(d => !direct.some(first => first.text === d.text));
+    if (details.length) {
+      for (const detail of details) {
+        const source = sources.find(s => s.source === detail.source);
+        if (source && !used.includes(source)) used.push(source);
+      }
+      parts.push("### تفاصيل الواقعة", details.map(d => `- ${d.text} [${d.source}]`).join("\n\n"));
+    }
+  }
   // Only verses actually used in the answer are quoted, not other verses about a nearby topic.
   const evidence = verses.filter(v => used.some(source => source.source === v.id || source.source.endsWith(`:${v.id.slice(1)}`)));
   if (evidence.length) parts.push("**الدليل من القرآن:**", evidence.slice(0, 1).map(v => `﴿${verseOf(v)}﴾ — ${shortLabel(v.label)} [${v.id}]`).join("\n"));
@@ -744,7 +817,18 @@ export async function askIlluminated(question: string, language: AppLanguage = q
         return { book, verse, parts: pickExcerpts(text, trimmed, book.id === "saadi" ? 2 : 3) };
       })),
       Promise.all(chapters.map(async (chapter) => {
-        const text = await readHistoryChapter(chapter);
+        let text = await readHistoryChapter(chapter);
+        if (asksAboutDeath(normalizeArabic(trimmed))) {
+          let direct = directAnswer(trimmed, [{ text, source: "chapter", label: chapter.title }], 4);
+          // A chronological chapter may begin with other events before its death notice.
+          // Read one more bounded range, not the whole book, when the title names this event.
+          const remaining = (chapter.end ?? chapter.start + chapter.size) - chapter.start - chapter.size;
+          if (!direct.length && remaining > 0 && mentionsTogether(core, chapter.title, "") >= 1000) {
+            text = await readHistoryChapter({ ...chapter, start: chapter.start + chapter.size, size: Math.min(24000, remaining), passage: true });
+            direct = directAnswer(trimmed, [{ text, source: "chapter", label: chapter.title }], 4);
+          }
+          return { book: chapter.book, chapter: chapter.title, parts: direct.map(d => d.text), score: direct.length ? 100 + mentionsTogether(core, chapter.title, text) : 0, read: !!text };
+        }
         // A chapter is quoted only when its own text speaks of everything the question asks about.
         let score = text ? mentionsTogether(core, chapter.title, text) : 0;
         // "Who is" is answered only by a chapter that names the person in full, not one with a namesake.

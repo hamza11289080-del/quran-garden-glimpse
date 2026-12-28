@@ -74,7 +74,7 @@ export default function IlluminatedBook() {
     event.preventDefault();
     if (busy || question.trim().length < 3) return;
     if (!canAsk(credits)) { setError(tr("رصيدك لا يكفي. شاهد إعلانات لتحصل على رصيد جديد.")); return; }
-    setError(""); setBusy(true); setSubmitted(question.trim());
+    setError(""); setAnswer(null); setBusy(true); setSubmitted(question.trim());
     const v = videoRef.current;
     if (v) {
       v.currentTime = 0; setVideoDone(false); setPlaying(true);

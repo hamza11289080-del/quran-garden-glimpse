@@ -84,3 +84,6 @@
 - [ ] Remove the left engraving from home buttons, preserving labels and arrows.
 - [ ] Return only direct, relevant Illuminated Book answers with precise source locations.
 - [ ] Prepare changed files only; skip optional browser and broad checks at the owner’s request.
+
+## Current request — 2026-12-28
+- [ ] إصلاح فهم أسئلة الوفاة والمقتل وجلب اقتباسات مباشرة بسياقها وعرض تفاصيل موثقة.

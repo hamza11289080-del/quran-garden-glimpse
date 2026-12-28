@@ -45,7 +45,7 @@ const FILLERS = /(السلام عليكم( ورحمه الله)?( تعالي)?( 
 
 const KINDS: [QuestionKind, RegExp][] = [
   ["ruling", / (حكم|حكمه|احكام|يجوز|تجوز|جائز|حلال|حرام|محرم|يحرم|يجب|واجب|فرض|مكروه|مباح|يبطل|تبطل|يفسد|يفطر|كفاره|يصح|تصح|شرط|شروط|ركن|اركان|نواقض|ناقض|ينقض|تنقض|مبطلات|مفسدات|واجبات|عقوبه|يلزم|يستحب|مستحب|بدعه) /],
-  ["story", / (قصه|قصص|من هو|من هي|من هم|من قتل|من فتح|من بني|من قاد|من اسس|من هزم|من حكم|من تولي|متي|غزوه|معركه|تاريخ|سيره|ماذا حدث|ماذا فعل|خليفه|خلفاء|هجره|فتح) /],
+  ["story", / (قصه|قصص|من هو|من هي|من هم|من قتل|من فتح|من بني|من قاد|من اسس|من هزم|من حكم|من تولي|متي|غزوه|معركه|تاريخ|سيره|ماذا حدث|ماذا فعل|خليفه|خلفاء|هجره|فتح|مات|توفي|وفاه|مقتل|استشهد|اغتيل) /],
   ["virtue", / (فضل|فضائل|ثواب|اجر|جزاء|فوائد|ثمرات|فائده) /],
   ["how", / (كيف|كيفيه|طريقه|صفه|خطوات) /],
   ["why", / (لماذا|سبب|اسباب|الحكمه|عله) /],
@@ -88,6 +88,12 @@ const CUE_PATTERNS = Object.fromEntries(Object.entries(ANSWER_CUES).map(([name, 
 /** True when a normalized sentence carries a word that marks an answer to this kind of question. */
 export function hasAnswerCue(normalizedSentence: string, type: QuestionKind | QuestionFocus): boolean {
   return CUE_PATTERNS[type]?.test(normalizedSentence) ?? false;
+}
+
+/** Historical event vocabulary is equivalent for retrieval, not an answer written in advance. */
+export const DEATH_WORDS = ["مات", "موت", "توفي", "وفاه", "قتل", "مقتل", "قاتل", "اغتال", "اغتيل", "اغتيال", "استشهد", "استشهاد"];
+export function asksAboutDeath(normalized: string): boolean {
+  return /(?:^| )(?:مات|موت|توفي|وفاه|قتل|مقتل|قاتل|اغتال|اغتيل|اغتيال|استشهد|استشهاد)(?: |$)/.test(normalized);
 }
 
 /** `normalized` is the question after `normalizeArabic`. */
